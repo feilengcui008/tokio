@@ -7,21 +7,26 @@ use std::sync::atomic::Ordering::Release;
 
 impl<T: 'static> Shared<T> {
     /// Pushes several values into the queue, taking `synced`'s lock only
-    /// after linking them together. Returns `true` if the queue was empty
-    /// and became non-empty.
+    /// after linking them together. Calls `on_non_empty` while holding the
+    /// lock when the queue transitions from empty to non-empty.
     ///
     /// # Safety
     ///
     /// `synced` must be the `Synced` instance returned with this `Shared`
     /// by `Shared::new`.
     #[inline]
-    pub(super) unsafe fn push_batch<I>(&self, synced: &Mutex<Synced>, mut iter: I) -> bool
+    pub(super) unsafe fn push_batch<I>(
+        &self,
+        synced: &Mutex<Synced>,
+        mut iter: I,
+        on_non_empty: impl FnOnce(),
+    )
     where
         I: Iterator<Item = task::Notified<T>>,
     {
         let first = match iter.next() {
             Some(first) => first.into_raw(),
-            None => return false,
+            None => return,
         };
 
         // Link up all the tasks.
@@ -47,11 +52,12 @@ impl<T: 'static> Shared<T> {
         // safety: the batch was linked just above from `Notified`s this
         // function took ownership of, satisfying both obligations; `synced`
         // is passed through from this function's own contract.
-        unsafe { self.push_batch_inner(synced, first, prev, counter) }
+        unsafe { self.push_batch_inner(synced, first, prev, counter, on_non_empty) }
     }
 
     /// Inserts several tasks that have been linked together into the queue.
-    /// Returns `true` if the queue was empty and became non-empty.
+    /// Calls `on_non_empty` under the queue lock on an empty-to-non-empty
+    /// transition, before another thread can pop the inserted batch.
     ///
     /// The provided head and tail may be the same task. In this case, a
     /// single task is inserted.
@@ -70,7 +76,8 @@ impl<T: 'static> Shared<T> {
         batch_head: task::RawTask,
         batch_tail: task::RawTask,
         num: usize,
-    ) -> bool {
+        on_non_empty: impl FnOnce(),
+    ) {
         debug_assert!(unsafe { batch_tail.get_queue_next().is_none() });
 
         let mut synced = synced.lock();
@@ -92,7 +99,7 @@ impl<T: 'static> Shared<T> {
                 let _ = unsafe { task::Notified::<T>::from_raw(task) };
             }
 
-            return false;
+            return;
         }
 
         if let Some(tail) = synced.tail {
@@ -113,7 +120,9 @@ impl<T: 'static> Shared<T> {
 
         self.len.store(len + num, Release);
 
-        len == 0
+        if len == 0 {
+            on_non_empty();
+        }
     }
 }
 
@@ -229,7 +238,7 @@ impl<T: 'static> Inject<T> {
         I: Iterator<Item = task::Notified<T>>,
     {
         // safety: `synced` is the `Synced` this `Shared` was created with
-        unsafe { self.shared.push_batch(&self.synced, iter) };
+        unsafe { self.shared.push_batch(&self.synced, iter, || {}) };
     }
 
     /// Pops up to `n` values from the queue, passing an iterator over them to

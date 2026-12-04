@@ -91,9 +91,9 @@ impl<T: 'static> ShardedInject<T> {
     }
 
     /// Pick a shard to push to: each thread sticks to one randomly chosen
-    /// shard. Distinct pushers land on distinct shards (so they do not
-    /// contend), while a single pusher fills a single shard (so a popper
-    /// grabbing a batch finds all of its tasks together). A worker's
+    /// shard. Concurrent pushers are spread across shards, while a single
+    /// pusher fills a single shard so a popper can grab its tasks in one
+    /// batch. A worker's
     /// overflowed tasks likewise always go to that worker's own shard.
     #[cfg(not(loom))]
     fn push_shard(&self) -> usize {
@@ -124,7 +124,13 @@ impl<T: 'static> ShardedInject<T> {
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.shards.iter().map(|shard| shard.shared.len()).sum()
+        let mask = self.non_empty_mask.load(Relaxed);
+        self.shards
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| mask & (1 << index) != 0)
+            .map(|(_, shard)| shard.shared.len())
+            .sum()
     }
 
     /// Returns `true` only once every shard is closed: `close` closes the
@@ -218,17 +224,14 @@ impl<T: 'static> ShardedInject<T> {
         let index = self.push_shard();
         let shard = &self.shards[index];
 
+        // Publish the non-empty bit before releasing the shard lock, just
+        // like push. Pops clear the bit under the same lock, so the bit
+        // cannot be published after another thread has drained the batch.
         // safety: passing the `Synced` this shard's `Shared` was created with
-        let became_non_empty = unsafe { shard.shared.push_batch(&shard.synced, iter) };
-
-        // The bit is set after the shard's lock is released, so the batch is
-        // briefly invisible to other threads' mask loads. That is benign: it
-        // is set before this thread's subsequent worker notification, which
-        // is the ordering the wakeup protocol relies on, and no other thread
-        // clears the bit in the window (`pop` only visits shards whose bit
-        // is set).
-        if became_non_empty {
-            self.non_empty_mask.fetch_or(1 << index, Relaxed);
+        unsafe {
+            shard.shared.push_batch(&shard.synced, iter, || {
+                self.non_empty_mask.fetch_or(1 << index, Relaxed);
+            });
         }
     }
 
