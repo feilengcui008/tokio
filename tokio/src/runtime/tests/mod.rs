@@ -2,8 +2,8 @@
 // other code when running loom tests.
 #![cfg_attr(loom, warn(dead_code, unreachable_pub))]
 
-use self::noop_scheduler::NoopSchedule;
-use self::unowned_wrapper::unowned;
+pub(crate) use self::noop_scheduler::NoopSchedule;
+pub(crate) use self::unowned_wrapper::unowned;
 
 mod noop_scheduler {
     use crate::runtime::task::{self, Task, TaskHarnessScheduleHooks};

@@ -324,7 +324,7 @@ pub(super) fn create(
         task_hooks: TaskHooks::from_config(&config),
         shared: Shared {
             remotes: remotes.into_boxed_slice(),
-            inject: CachePadded::new(InjectQueue::new(config.sharded_inject_queue, size)),
+            inject: CachePadded::new(InjectQueue::new(config.sharded_inject_queue)),
             idle: CachePadded::new(idle),
             owned: OwnedTasks::new(size),
             synced: Mutex::new(Synced {

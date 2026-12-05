@@ -31,6 +31,41 @@ the Rust programming language. It is:
 [API Docs](https://docs.rs/tokio/latest/tokio) |
 [Chat](https://discord.gg/tokio)
 
+## Configurable inject queue in this fork
+
+This Tokio 1.54.1 fork includes the sharded inject queue backport and supports
+an exact, configurable shard count:
+
+```sh
+export TOKIO_UNSTABLE_SHARDED_INJECT_QUEUE=1
+# Optional; omit to use the available logical CPU count.
+export TOKIO_UNSTABLE_SHARDED_INJECT_QUEUE_SHARDS=384
+```
+
+The count defaults to `std::thread::available_parallelism()` (1 on failure),
+independently of `TOKIO_WORKER_THREADS` or `Builder::worker_threads`.
+For example, a process with 384 available logical CPUs uses exactly 384 shards,
+even if its runtime has 192 workers. CPU affinity or container limits can change
+the default; set the count explicitly when comparing machines.
+
+The count is read at construction of each enabled multi-thread runtime. It is
+not a live setting and does not enable sharding by itself. Zero, invalid,
+overflowing, and non-Unicode values panic at construction, consistent with
+Tokio's worker-count environment validation. Current-thread runtimes and
+multi-thread runtimes with sharding disabled ignore the count.
+
+There is no 16-shard cap or power-of-two rounding. A multiword availability
+bitmap supports counts above the machine word width, and an atomic count of
+non-empty shards preserves the single-load emptiness check used when parking
+workers. Queues that fit in one word retain the single-word availability path.
+
+More shards can reduce shard-lock contention, but increase memory usage and
+scanning cost. Multiword queues also update a shared counter when a shard
+transitions between empty and non-empty. A higher count is not a guarantee of
+better performance; use `TOKIO_UNSTABLE_SHARDED_INJECT_QUEUE_SHARDS=16` to compare
+with the previous count, or `TOKIO_UNSTABLE_SHARDED_INJECT_QUEUE=0` to disable
+sharding when it is not explicitly enabled through the builder API.
+
 ## Overview
 
 Tokio is an event-driven, non-blocking I/O platform for writing

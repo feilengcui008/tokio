@@ -557,6 +557,16 @@ impl Builder {
     /// `TOKIO_UNSTABLE_SHARDED_INJECT_QUEUE` environment variable to any
     /// value other than `0`.
     ///
+    /// The shard count defaults to the available logical CPU count reported
+    /// by [`std::thread::available_parallelism`] (or 1 if unavailable),
+    /// independently of the worker count. Set
+    /// `TOKIO_UNSTABLE_SHARDED_INJECT_QUEUE_SHARDS` to a positive integer to
+    /// override it. The exact value is used, including non-powers of two;
+    /// there is no 16-shard or machine-word limit. This variable is read when
+    /// the runtime is built and does not itself enable the sharded queue.
+    /// An invalid, zero, or non-Unicode value panics during construction of
+    /// a multi-thread runtime with the sharded queue enabled.
+    ///
     /// When using the `current_thread` runtime this method has no effect.
     ///
     /// **Note**: This is an [unstable API][unstable]. The sharded inject

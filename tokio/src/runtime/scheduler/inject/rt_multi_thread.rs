@@ -20,8 +20,7 @@ impl<T: 'static> Shared<T> {
         synced: &Mutex<Synced>,
         mut iter: I,
         on_non_empty: impl FnOnce(),
-    )
-    where
+    ) where
         I: Iterator<Item = task::Notified<T>>,
     {
         let first = match iter.next() {
@@ -137,9 +136,9 @@ pub(crate) enum InjectQueue<T: 'static> {
 }
 
 impl<T: 'static> InjectQueue<T> {
-    pub(crate) fn new(sharded: bool, num_workers: usize) -> InjectQueue<T> {
+    pub(crate) fn new(sharded: bool) -> InjectQueue<T> {
         if sharded {
-            InjectQueue::Sharded(ShardedInject::new(num_workers))
+            InjectQueue::Sharded(ShardedInject::from_env())
         } else {
             InjectQueue::Locked(Inject::new())
         }
